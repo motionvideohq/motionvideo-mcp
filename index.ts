@@ -14,7 +14,11 @@ export {
   getLaunchPrompt,
   searchLaunchScenes,
 } from "./src/tools/launch.js";
-export { getMotionKit, listMotionKits } from "./src/tools/kits.js";
+export {
+  briefMotionVideo,
+  getMotionKit,
+  listMotionKits,
+} from "./src/tools/kits.js";
 export { listFilters } from "./src/tools/filters.js";
 export { getMovePrompt, searchMoves } from "./src/tools/pro.js";
 export { server as default } from "./src/mcp-server.js";

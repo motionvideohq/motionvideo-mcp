@@ -26,6 +26,7 @@ const SITE = (
 ).replace(/\/+$/u, "");
 const ISSUER = `${SITE}/api/auth`;
 const EXPECTED_TOOLS = [
+  "brief-motion-video",
   "compose-launch-prompt",
   "get-launch-prompt",
   "get-motion-kit",
@@ -120,6 +121,15 @@ try {
   check(
     JSON.stringify(tools) === JSON.stringify(EXPECTED_TOOLS),
     `tools/list: ${tools.join(", ")}`
+  );
+  const brief = list.json.result?.tools?.find(
+    (tool) => tool.name === "brief-motion-video"
+  );
+  check(
+    brief?.annotations?.idempotentHint === true &&
+      brief.annotations.destructiveHint === false &&
+      brief.outputSchema?.properties?.beats !== undefined,
+    "brief-motion-video: idempotent, non-destructive, beats in outputSchema"
   );
 
   const metadataResponse = await fetch(

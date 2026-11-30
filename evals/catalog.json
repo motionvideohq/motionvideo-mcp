@@ -244,6 +244,16 @@
       }
     },
     {
+      "id": "motion-kit-brief",
+      "prompt": "Make a 9:16 changelog video for our v2.3 release in our brand. Release notes:\n- Faster sync\n- Dark mode\n- New API",
+      "tool": "brief-motion-video",
+      "args": {
+        "releaseType": { "equals": "changelog" },
+        "aspect": { "equals": "9:16" },
+        "kitId": { "absentOr": "default" }
+      }
+    },
+    {
       "id": "motion-kit-list",
       "prompt": "Which Motion Kits do I have saved?",
       "tool": "list-motion-kits",

@@ -116,7 +116,7 @@ Droid, Antigravity, Kimi Code, Kiro, ZCode, MiMo Code, DeepSeek Harness, Pi and 
 | `list-bookmarks`, `my-featured`, the resources and the `remix-video` prompt | A free motionvideo.xyz account |
 | `search-moves`, `get-move-prompt` | A [MotionVideo Pro or Business plan](https://motionvideo.xyz/pro) on that account, or a Business seat |
 | `search-launch-scenes`, `get-launch-prompt`, `compose-launch-prompt` | A [MotionVideo Pro or Business plan](https://motionvideo.xyz/pro) on that account, or a Business seat |
-| `list-motion-kits`, `get-motion-kit` | A [MotionVideo Pro or Business plan](https://motionvideo.xyz/pro) on that account, or a Business seat |
+| `list-motion-kits`, `get-motion-kit`, `brief-motion-video` | A [MotionVideo Pro or Business plan](https://motionvideo.xyz/pro) on that account, or a Business seat |
 
 The first call to a signed-in tool makes the client open motionvideo.xyz's sign-in and consent pages (OAuth 2.1 with dynamic client registration). There is nothing to copy or paste. Business seats are matched by the email you sign in with.
 
@@ -188,6 +188,7 @@ Several values in one filter are alternatives, and different filters all apply: 
 | --- | --- |
 | `list-motion-kits` | Your Motion Kits (brand + motion taste + per-release-type settings), which one is the default, and each kit's version |
 | `get-motion-kit` | One kit (`kitId`, defaults to your default kit), optionally for a `releaseType` (launch, feature, changelog, teaser, funding, hiring, event): brand palette, fonts and logo, taste summary and references, the rules and things to avoid, and per-release-type length, aspects and reference board, with the matching type as `selected`. Returns the kit as markdown for `MOTION_DESIGN.md` plus the structured kit. Agents call it before planning a release video and treat its rules and avoid list as hard constraints |
+| `brief-motion-video` | A timed beat sheet for one release: `releaseType` plus the release's `title`, `notes` (Markdown or plain text, ≤8000 characters) and `links` (≤10 https), with optional `targetSeconds` and `aspect` inside the kit's settings for that type, and `kitId` (defaults to your default kit). Returns the brief as markdown for `STORYBOARD.md` plus the structured brief: length, aspect, fps, the release items, and beats (hook, feature, proof, cta...) with start and end seconds, the item each shows and the kit references to study, with the kit's rules, avoid list and brand tokens. Deterministic and saves nothing; a type the kit doesn't enable or a length or aspect outside its settings returns the site's reason |
 
 ### Account
 
