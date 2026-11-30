@@ -233,6 +233,21 @@
         "mode": { "equals": "adapt" },
         "renderer": { "equals": "hyperframes" }
       }
+    },
+    {
+      "id": "motion-kit-changelog",
+      "prompt": "Make a changelog video for our v2.4 release that follows our brand.",
+      "tool": "get-motion-kit",
+      "args": {
+        "releaseType": { "equals": "changelog" },
+        "kitId": { "absentOr": "default" }
+      }
+    },
+    {
+      "id": "motion-kit-list",
+      "prompt": "Which Motion Kits do I have saved?",
+      "tool": "list-motion-kits",
+      "args": {}
     }
   ]
 }
