@@ -26,12 +26,16 @@ const SITE = (
 ).replace(/\/+$/u, "");
 const ISSUER = `${SITE}/api/auth`;
 const EXPECTED_TOOLS = [
+  "add-to-board",
   "brief-motion-video",
   "compose-launch-prompt",
+  "create-board",
+  "get-board",
   "get-launch-prompt",
   "get-motion-kit",
   "get-move-prompt",
   "get-video",
+  "list-boards",
   "list-bookmarks",
   "list-filters",
   "list-motion-kits",
@@ -40,6 +44,14 @@ const EXPECTED_TOOLS = [
   "search-launch-scenes",
   "search-moves",
   "search-videos",
+];
+
+// Board tools: [name, readOnlyHint, idempotentHint (undefined for reads)].
+const BOARD_ANNOTATIONS = [
+  ["list-boards", true, undefined],
+  ["get-board", true, undefined],
+  ["create-board", false, false],
+  ["add-to-board", false, true],
 ];
 
 const { version } = JSON.parse(await readFile("package.json", "utf-8"));
@@ -131,6 +143,17 @@ try {
       brief.outputSchema?.properties?.beats !== undefined,
     "brief-motion-video: idempotent, non-destructive, beats in outputSchema"
   );
+  for (const [name, readOnly, idempotent] of BOARD_ANNOTATIONS) {
+    const annotations = list.json.result?.tools?.find(
+      (tool) => tool.name === name
+    )?.annotations;
+    check(
+      annotations?.readOnlyHint === readOnly &&
+        annotations.destructiveHint === false &&
+        annotations.idempotentHint === idempotent,
+      `${name}: readOnly ${annotations?.readOnlyHint}, destructive ${annotations?.destructiveHint}, idempotent ${annotations?.idempotentHint}`
+    );
+  }
 
   const metadataResponse = await fetch(
     `${ORIGIN}/.well-known/oauth-protected-resource/mcp`
@@ -142,16 +165,26 @@ try {
     `protected resource metadata: ${metadata.resource} via ${metadata.authorization_servers}`
   );
 
-  const anonymousPro = await rpc("tools/call", {
-    arguments: {},
-    name: "search-moves",
-  });
-  const challenge = anonymousPro.response.headers.get("www-authenticate") ?? "";
-  check(
-    anonymousPro.response.status === 401 &&
-      challenge.includes("resource_metadata="),
-    `anonymous search-moves: HTTP ${anonymousPro.response.status} with ${challenge ? "a" : "no"} WWW-Authenticate challenge`
+  // Signed-in tools, a Pro read and a free-account write, challenge
+  // anonymous calls.
+  const signedInCalls = [
+    ["search-moves", {}],
+    ["add-to-board", { id: "smoke", kind: "video" }],
+  ];
+  const anonymousAnswers = await Promise.all(
+    signedInCalls.map(([name, args]) =>
+      rpc("tools/call", { arguments: args, name })
+    )
   );
+  for (const [index, anonymous] of anonymousAnswers.entries()) {
+    const [name] = signedInCalls[index];
+    const challenge = anonymous.response.headers.get("www-authenticate") ?? "";
+    check(
+      anonymous.response.status === 401 &&
+        challenge.includes("resource_metadata="),
+      `anonymous ${name}: HTTP ${anonymous.response.status} with ${challenge ? "a" : "no"} WWW-Authenticate challenge`
+    );
+  }
 
   // One anonymous call per site endpoint the catalog tools use.
   const catalogCalls = [

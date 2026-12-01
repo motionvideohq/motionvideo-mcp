@@ -258,6 +258,17 @@
       "prompt": "Which Motion Kits do I have saved?",
       "tool": "list-motion-kits",
       "args": {}
+    },
+    {
+      "id": "board-save-liked-reference",
+      "prompt": "I love the motion in twoclipping-5cba86. Save it to my boards with a note that I like its kinetic type.",
+      "tool": "add-to-board",
+      "args": {
+        "kind": { "equals": "video" },
+        "id": { "equals": "twoclipping-5cba86" },
+        "note": { "match": "kinetic" },
+        "boardId": { "absentOr": "default" }
+      }
     }
   ]
 }
