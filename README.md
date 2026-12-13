@@ -36,7 +36,7 @@ claude mcp add --transport http motionvideo https://mcp.motionvideo.xyz/mcp
 Or install the plugin, which adds the [`motionvideo` skill](skills/motionvideo/SKILL.md) too:
 
 ```bash
-claude plugin marketplace add motionvideohq/motionvideo-mcp
+claude plugin marketplace add motionvideohq/motionvideo-plugins
 claude plugin install motionvideo@motionvideo
 ```
 
@@ -102,11 +102,11 @@ In `opencode.json` (project) or `~/.config/opencode/opencode.json`:
 
 ```bash
 amp mcp add motionvideo https://mcp.motionvideo.xyz/mcp
-gemini extensions install https://github.com/motionvideohq/motionvideo-mcp
+gemini extensions install https://github.com/motionvideohq/motionvideo-plugins
 grok mcp add --transport http motionvideo https://mcp.motionvideo.xyz/mcp
 ```
 
-Droid, Antigravity, Kimi Code, Kiro, ZCode, MiMo Code, DeepSeek Harness, Pi and Devin each have a one-line install in [plugins/README.md](plugins/README.md).
+For other clients and the portable Agent Plugins package, see [MotionVideo plugins](https://github.com/motionvideohq/motionvideo-plugins).
 
 ## Sign-in and plans
 
@@ -184,7 +184,7 @@ Several values in one filter are alternatives, and different filters all apply: 
 - `motionvideo://catalog/overview` — every filter value with its count, as JSON.
 - `motionvideo://videos/{slug}` — one full catalog entry, with slug completion.
 - `remix-video` prompt — a model-ready brief built from a video's original prompt and an optional new direction.
-- [`motionvideo` skill](skills/motionvideo/SKILL.md) — teaches an agent the search → pull prompt → adapt → credit workflow. It ships in the plugins and is served over MCP.
+- [`motionvideo` skill](skills/motionvideo/SKILL.md) — served over MCP. The [plugin distribution](https://github.com/motionvideohq/motionvideo-plugins) also includes the workflow for clients that load skills locally.
 
 ## Data boundaries
 
@@ -224,8 +224,7 @@ pnpm eval          # real requests through `claude -p`, checked against evals/ca
 | `src/pro.ts` | Moves data, per-user cache, search |
 | `src/generated/site-api.ts` | Generated from the site's OpenAPI document; don't edit |
 | `views/` | `video-gallery` and `video-detail` views |
-| `skills/motionvideo/` | The agent skill; `pnpm plugin:sync` copies it into the plugin bundles |
-| `plugins/` | Plugin bundles for each client and how to submit them ([plugins/README.md](plugins/README.md)) |
+| `skills/motionvideo/` | Server-side skill discovered and served by mcp-use |
 | `evals/catalog.json` | Requests and the tool call an agent should make for each |
 
 Don't name a module `src/server.ts` or `src/index.ts`: the mcp-use CLI looks for those before `index.ts` and would treat it as the entry.
