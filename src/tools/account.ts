@@ -3,6 +3,8 @@
 
 import { z } from "zod";
 
+import { createCoalescer } from "../cache.js";
+import type { Coalescer } from "../cache.js";
 import { SITE_URL } from "../catalog.js";
 import { readOnly, server, toolError } from "../mcp-server.js";
 import { fetchSiteApi } from "../site-api.js";
@@ -39,20 +41,59 @@ const featuredSubmissionSchema = z.object({
   url: z.string().describe("The submitted URL"),
 });
 
+const bookmarksResponseSchema = z.object({
+  bookmarks: z.array(bookmarkSchema),
+});
+
+const featuredResponseSchema = z.object({
+  submissions: z.array(featuredSubmissionSchema),
+});
+
+type AccountResult<T> = { data: T } | { error: string };
+
+/**
+ * Coalesce strictly in-flight account fetches per user + endpoint so parallel
+ * calls (e.g. bookmarks for two kinds) share one upstream request without
+ * retaining any account data in memory once settled.
+ */
+const bookmarksCoalescer =
+  createCoalescer<AccountResult<z.infer<typeof bookmarksResponseSchema>>>();
+const featuredCoalescer =
+  createCoalescer<AccountResult<z.infer<typeof featuredResponseSchema>>>();
+
 /** GET a signed-in endpoint and check it against the schema the tool returns. */
 const loadAccountData = async <T extends z.ZodType>(
   path: string,
   schema: T,
-  { accessToken, signal }: { accessToken: string; signal: AbortSignal }
-): Promise<{ data: z.infer<T> } | { error: string }> => {
-  const result = await fetchSiteApi(path, { accessToken, signal });
-  if ("error" in result) {
-    return { error: result.error };
+  coalescer: Coalescer<AccountResult<z.infer<T>>>,
+  {
+    accessToken,
+    signal,
+    userId,
+  }: { accessToken: string; signal: AbortSignal; userId: string }
+): Promise<AccountResult<z.infer<T>>> => {
+  try {
+    return await coalescer.run(
+      userId,
+      async () => {
+        const controller = new AbortController();
+        const response = await fetchSiteApi(path, {
+          accessToken,
+          signal: controller.signal,
+        });
+        if ("error" in response) {
+          return { error: response.error };
+        }
+        const parsed = schema.safeParse(response.body);
+        return parsed.success
+          ? { data: parsed.data }
+          : { error: `${SITE_URL} returned an unexpected response.` };
+      },
+      signal
+    );
+  } catch {
+    return { error: "The request was cancelled." };
   }
-  const parsed = schema.safeParse(result.body);
-  return parsed.success
-    ? { data: parsed.data }
-    : { error: `${SITE_URL} returned an unexpected response.` };
 };
 
 export const listBookmarks = server.tool(
@@ -74,8 +115,13 @@ export const listBookmarks = server.tool(
   async ({ kind }, ctx) => {
     const result = await loadAccountData(
       "/api/mcp/bookmarks",
-      z.object({ bookmarks: z.array(bookmarkSchema) }),
-      { accessToken: ctx.auth.accessToken, signal: ctx.signal }
+      bookmarksResponseSchema,
+      bookmarksCoalescer,
+      {
+        accessToken: ctx.auth.accessToken,
+        signal: ctx.signal,
+        userId: ctx.auth.user.id,
+      }
     );
     if ("error" in result) {
       return toolError(`Could not load bookmarks: ${result.error}`);
@@ -122,8 +168,13 @@ export const myFeatured = server.tool(
   async (_input, ctx) => {
     const result = await loadAccountData(
       "/api/mcp/featured",
-      z.object({ submissions: z.array(featuredSubmissionSchema) }),
-      { accessToken: ctx.auth.accessToken, signal: ctx.signal }
+      featuredResponseSchema,
+      featuredCoalescer,
+      {
+        accessToken: ctx.auth.accessToken,
+        signal: ctx.signal,
+        userId: ctx.auth.user.id,
+      }
     );
     if ("error" in result) {
       return toolError(`Could not load featured submissions: ${result.error}`);

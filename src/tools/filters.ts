@@ -4,6 +4,7 @@
 import { z } from "zod";
 
 import { loadFacets } from "../catalog.js";
+import type { Facets } from "../catalog.js";
 import { readOnly, server } from "../mcp-server.js";
 
 const countSchema = z.object({ count: z.number().int(), id: z.string() });
@@ -11,6 +12,57 @@ const countSchema = z.object({ count: z.number().int(), id: z.string() });
 /** "a (3), b (1)". */
 const counted = (values: { id: string; count: number }[]) =>
   values.map(({ id, count }) => `${id} (${count})`).join(", ");
+
+type FilterScope = "videos" | "directories" | "moves" | undefined;
+
+const formatFiltersResponse = (facets: Facets, scope: FilterScope) => {
+  const sections: string[] = [];
+  if (!scope || scope === "videos") {
+    const { videos } = facets;
+    sections.push(
+      [
+        `Videos (${videos.total}, by ${videos.creators} creators) — search-videos:`,
+        ...videos.categories.map(
+          (category) =>
+            `- category ${category.id} (${category.count}): ${category.description}`
+        ),
+        `- models: ${counted(videos.models)}`,
+        `- colours: ${counted(videos.colors)}`,
+        `- types: ${counted(videos.types)}`,
+      ].join("\n")
+    );
+  }
+  if (!scope || scope === "directories") {
+    sections.push(
+      [
+        "Directories — search-directory:",
+        ...facets.directories.map(
+          (section) =>
+            `- ${section.section} (${section.total}): filters ${counted(section.filters)}; categories ${counted(section.categories)}; sorts ${section.sorts.join(", ")}`
+        ),
+      ].join("\n")
+    );
+  }
+  if (!scope || scope === "moves") {
+    sections.push(
+      `Moves (${facets.moves.total}) — search-moves families: ${counted(facets.moves.families)}`
+    );
+  }
+  return {
+    content: [{ text: sections.join("\n\n"), type: "text" as const }],
+    structuredContent: {
+      directories:
+        !scope || scope === "directories" ? facets.directories : undefined,
+      moves: !scope || scope === "moves" ? facets.moves : undefined,
+      videos: !scope || scope === "videos" ? facets.videos : undefined,
+    },
+  };
+};
+
+type FiltersResponse = ReturnType<typeof formatFiltersResponse>;
+
+/** Memoize formatted responses per immutable Facets snapshot & scope. */
+const formattedByFacets = new WeakMap<Facets, Map<string, FiltersResponse>>();
 
 export const listFilters = server.tool(
   {
@@ -64,46 +116,18 @@ export const listFilters = server.tool(
   },
   async ({ scope }) => {
     const facets = await loadFacets();
-    const sections: string[] = [];
-    if (!scope || scope === "videos") {
-      const { videos } = facets;
-      sections.push(
-        [
-          `Videos (${videos.total}, by ${videos.creators} creators) — search-videos:`,
-          ...videos.categories.map(
-            (category) =>
-              `- category ${category.id} (${category.count}): ${category.description}`
-          ),
-          `- models: ${counted(videos.models)}`,
-          `- colours: ${counted(videos.colors)}`,
-          `- types: ${counted(videos.types)}`,
-        ].join("\n")
-      );
+    const scopeKey = scope ?? "all";
+    let byScope = formattedByFacets.get(facets);
+    if (!byScope) {
+      byScope = new Map();
+      formattedByFacets.set(facets, byScope);
     }
-    if (!scope || scope === "directories") {
-      sections.push(
-        [
-          "Directories — search-directory:",
-          ...facets.directories.map(
-            (section) =>
-              `- ${section.section} (${section.total}): filters ${counted(section.filters)}; categories ${counted(section.categories)}; sorts ${section.sorts.join(", ")}`
-          ),
-        ].join("\n")
-      );
+    const cached = byScope.get(scopeKey);
+    if (cached) {
+      return cached;
     }
-    if (!scope || scope === "moves") {
-      sections.push(
-        `Moves (${facets.moves.total}) — search-moves families: ${counted(facets.moves.families)}`
-      );
-    }
-    return {
-      content: [{ text: sections.join("\n\n"), type: "text" as const }],
-      structuredContent: {
-        directories:
-          !scope || scope === "directories" ? facets.directories : undefined,
-        moves: !scope || scope === "moves" ? facets.moves : undefined,
-        videos: !scope || scope === "videos" ? facets.videos : undefined,
-      },
-    };
+    const response = formatFiltersResponse(facets, scope);
+    byScope.set(scopeKey, response);
+    return response;
   }
 );

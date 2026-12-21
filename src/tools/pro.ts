@@ -7,10 +7,10 @@ import { MOVE_FAMILIES } from "../catalog.js";
 import { readOnly, server, toolError } from "../mcp-server.js";
 import {
   loadProMove,
-  loadProMoves,
+  loadProMovesIndex,
   MOVES_MAX_LIMIT,
   movePageUrl,
-  searchMoves as searchProMoves,
+  searchIndexedMoves,
 } from "../pro.js";
 
 const moveSummarySchema = z.object({
@@ -57,7 +57,7 @@ export const searchMoves = server.tool(
     title: "Search motion moves (Pro)",
   },
   async ({ query, family, limit }, ctx) => {
-    const result = await loadProMoves({
+    const result = await loadProMovesIndex({
       accessToken: ctx.auth.accessToken,
       signal: ctx.signal,
       userId: ctx.auth.user.id,
@@ -66,20 +66,13 @@ export const searchMoves = server.tool(
       return toolError(result.error);
     }
 
-    const { total, moves } = searchProMoves(result.data, {
+    const { total, entries } = searchIndexedMoves(result.data, {
       family,
       limit,
       query,
     });
-    const summaries = moves.map((move) => ({
-      aka: move.aka,
-      family: move.family,
-      goodFor: move.goodFor,
-      name: move.name,
-      pageUrl: movePageUrl(move),
-      slug: move.slug,
-      summary: move.summary,
-    }));
+    const summaries = entries.map((entry) => entry.summary);
+    const lines = entries.map((entry) => entry.line);
 
     const filters = [
       query ? `matching "${query}"` : undefined,
@@ -87,10 +80,6 @@ export const searchMoves = server.tool(
     ]
       .filter(Boolean)
       .join(" ");
-    const lines = summaries.map(
-      (move) =>
-        `- ${move.name} [${move.family}] (${move.slug}) — ${move.summary}`
-    );
 
     return {
       content: [
@@ -137,7 +126,11 @@ export const getMovePrompt = server.tool(
   },
   async ({ slug }, ctx) => {
     const result = await loadProMove(
-      { accessToken: ctx.auth.accessToken, signal: ctx.signal },
+      {
+        accessToken: ctx.auth.accessToken,
+        signal: ctx.signal,
+        userId: ctx.auth.user.id,
+      },
       slug
     );
     if ("error" in result) {
