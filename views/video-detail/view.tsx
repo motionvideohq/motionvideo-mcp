@@ -8,7 +8,7 @@ import {
   useSendFollowUp,
   useToolContext,
 } from "mcp-use/react";
-import { useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 interface VideoDetail {
   slug: string;
@@ -38,16 +38,25 @@ interface VideoDetail {
   neighbours: { previous?: string; next?: string };
 }
 
+const dateFormatter = new Intl.DateTimeFormat("en-US", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+  year: "numeric",
+});
+const formattedDates = new Map<string, string>();
+
 const formatDate = (isoDate: string): string => {
-  const parsed = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) {
-    return isoDate;
+  const cached = formattedDates.get(isoDate);
+  if (cached !== undefined) {
+    return cached;
   }
-  return parsed.toLocaleDateString("en-US", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  const formatted = Number.isNaN(parsed.getTime())
+    ? isoDate
+    : dateFormatter.format(parsed);
+  formattedDates.set(isoDate, formatted);
+  return formatted;
 };
 
 const copyText = async (text: string): Promise<boolean> => {
@@ -86,7 +95,7 @@ const DetailSkeleton = () => (
   </div>
 );
 
-const MetaChips = ({ data }: { data: VideoDetail }) => {
+const MetaChipsComponent = ({ data }: { data: VideoDetail }) => {
   const size =
     data.width && data.height ? `${data.width}×${data.height}` : null;
   return (
@@ -104,15 +113,29 @@ const MetaChips = ({ data }: { data: VideoDetail }) => {
     </div>
   );
 };
+const MetaChips = memo(MetaChipsComponent);
 
-const PromptBlock = ({ prompt }: { prompt: string }) => {
+const PromptBlockComponent = ({ prompt }: { prompt: string }) => {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    },
+    []
+  );
 
   const handleCopy = async () => {
     const ok = await copyText(prompt);
     if (ok) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => setCopied(false), 1500);
     }
   };
 
@@ -136,6 +159,7 @@ const PromptBlock = ({ prompt }: { prompt: string }) => {
     </div>
   );
 };
+const PromptBlock = memo(PromptBlockComponent);
 
 const NeighbourNav = ({
   isPending,
@@ -181,6 +205,10 @@ const NeighbourNav = ({
 const VideoDetailView = () => {
   const view = useToolContext<"get-video">();
   const nav = useCallTool("get-video");
+  const [activeSlug, setActiveSlug] = useState<string | null>(null);
+  const [detailCache, setDetailCache] = useState<
+    ReadonlyMap<string, VideoDetail>
+  >(() => new Map());
   const openExternal = useOpenExternal();
   const sendFollowUp = useSendFollowUp();
   const { hostCapabilities } = useHostContext();
@@ -188,19 +216,40 @@ const VideoDetailView = () => {
   const canOpenExternal = hostCapabilities?.openLinks !== undefined;
   const canFollowUp = hostCapabilities?.message !== undefined;
 
+  const initialDetail = view.status === "ready" ? view.toolOutput : undefined;
+  const navDetail = nav.data?.structuredContent;
+
   const openUrl = (url: string | undefined) => {
     if (url && canOpenExternal) {
       void openExternal({ url });
     }
   };
 
-  const goToVideo = async (slug: string) => {
-    try {
-      await nav.callTool({ slug });
-    } catch {
-      // Neighbour hops are a convenience; a failure keeps this video open.
-    }
-  };
+  const goToVideo = useCallback(
+    async (slug: string) => {
+      setActiveSlug(slug);
+      if (slug === initialDetail?.slug || detailCache.has(slug)) {
+        return;
+      }
+      try {
+        const result = await nav.callTool({ slug });
+        const loaded = result?.structuredContent;
+        if (loaded) {
+          setDetailCache((prev) => {
+            if (prev.get(loaded.slug) === loaded) {
+              return prev;
+            }
+            const next = new Map(prev);
+            next.set(loaded.slug, loaded);
+            return next;
+          });
+        }
+      } catch {
+        // Neighbour hops are a convenience; a failure keeps this video open.
+      }
+    },
+    [detailCache, initialDetail?.slug, nav]
+  );
 
   const remixInChat = async (data: VideoDetail) => {
     if (!canFollowUp) {
@@ -215,6 +264,18 @@ const VideoDetailView = () => {
     }
   };
 
+  let cachedActive: VideoDetail | undefined;
+  if (view.status === "ready" && activeSlug) {
+    cachedActive =
+      activeSlug === view.toolOutput.slug
+        ? view.toolOutput
+        : detailCache.get(activeSlug);
+  }
+  const currentData: VideoDetail | undefined =
+    view.status === "ready"
+      ? (cachedActive ?? navDetail ?? view.toolOutput)
+      : undefined;
+
   const body = (() => {
     if (view.status === "error") {
       return (
@@ -223,11 +284,11 @@ const VideoDetailView = () => {
         </div>
       );
     }
-    if (view.status === "pending") {
+    if (!currentData) {
       return <DetailSkeleton />;
     }
 
-    const data: VideoDetail = nav.data?.structuredContent ?? view.toolOutput;
+    const data = currentData;
 
     return (
       <div className="flex flex-col gap-3 p-3">
@@ -320,7 +381,7 @@ const VideoDetailView = () => {
         )}
 
         <NeighbourNav
-          isPending={nav.isPending}
+          isPending={nav.isPending && activeSlug !== data.slug}
           next={data.neighbours.next}
           onSelect={goToVideo}
           previous={data.neighbours.previous}
@@ -333,11 +394,10 @@ const VideoDetailView = () => {
     if (view.status === "error") {
       return "Motion video detail failed to load.";
     }
-    if (view.status === "pending") {
+    if (!currentData) {
       return "Loading a motion video detail from the catalog.";
     }
-    const data: VideoDetail = nav.data?.structuredContent ?? view.toolOutput;
-    return `Motion video detail: "${data.title}" by @${data.handle} (slug ${data.slug}, ${data.pageUrl}).${data.prompt ? " The original prompt behind the video is visible." : " No prompt was shared for this entry."}`;
+    return `Motion video detail: "${currentData.title}" by @${currentData.handle} (slug ${currentData.slug}, ${currentData.pageUrl}).${currentData.prompt ? " The original prompt behind the video is visible." : " No prompt was shared for this entry."}`;
   })();
 
   return (

@@ -8,7 +8,7 @@ import {
   useSendFollowUp,
   useToolContext,
 } from "mcp-use/react";
-import { useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 interface Video {
   slug: string;
@@ -41,16 +41,27 @@ interface VideoDetail extends Video {
   neighbours: { previous?: string; next?: string };
 }
 
+const HOVER_PREVIEW_DELAY_MS = 120;
+
+const dateFormatter = new Intl.DateTimeFormat("en-US", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+  year: "numeric",
+});
+const formattedDates = new Map<string, string>();
+
 const formatDate = (isoDate: string): string => {
-  const parsed = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) {
-    return isoDate;
+  const cached = formattedDates.get(isoDate);
+  if (cached !== undefined) {
+    return cached;
   }
-  return parsed.toLocaleDateString("en-US", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  const formatted = Number.isNaN(parsed.getTime())
+    ? isoDate
+    : dateFormatter.format(parsed);
+  formattedDates.set(isoDate, formatted);
+  return formatted;
 };
 
 const copyText = async (text: string): Promise<boolean> => {
@@ -80,7 +91,7 @@ const Chip = ({
   </span>
 );
 
-const MetaChips = ({ video }: { video: Video }) => {
+const MetaChipsComponent = ({ video }: { video: Video }) => {
   const size =
     video.width && video.height ? `${video.width}×${video.height}` : null;
   return (
@@ -97,15 +108,29 @@ const MetaChips = ({ video }: { video: Video }) => {
     </div>
   );
 };
+const MetaChips = memo(MetaChipsComponent);
 
-const PromptBlock = ({ prompt }: { prompt: string }) => {
+const PromptBlockComponent = ({ prompt }: { prompt: string }) => {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    },
+    []
+  );
 
   const handleCopy = async () => {
     const ok = await copyText(prompt);
     if (ok) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => setCopied(false), 1500);
     }
   };
 
@@ -129,6 +154,7 @@ const PromptBlock = ({ prompt }: { prompt: string }) => {
     </div>
   );
 };
+const PromptBlock = memo(PromptBlockComponent);
 
 const VideoPlayer = ({
   detail,
@@ -159,21 +185,47 @@ const VideoPlayer = ({
   </div>
 );
 
-const GalleryCard = ({
+const GalleryCardComponent = ({
   video,
   onOpen,
 }: {
   video: Video;
-  onOpen: () => void;
+  onOpen: (slug: string) => void;
 }) => {
   const [hovered, setHovered] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    },
+    []
+  );
+
+  const handleMouseEnter = () => {
+    hoverTimerRef.current = window.setTimeout(
+      () => setHovered(true),
+      HOVER_PREVIEW_DELAY_MS
+    );
+  };
+
+  const handleMouseLeave = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setHovered(false);
+  };
+
   return (
     <button
       type="button"
       className="group flex cursor-pointer flex-col gap-2 rounded-2xl border border-zinc-200 bg-white p-2 text-left transition-shadow hover:shadow-md dark:border-zinc-800 dark:bg-zinc-950"
-      onClick={onOpen}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onClick={() => onOpen(video.slug)}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
     >
       <span className="relative block aspect-video w-full overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-900">
         {hovered ? (
@@ -191,6 +243,7 @@ const GalleryCard = ({
             src={video.poster}
             alt={video.title}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover"
           />
         )}
@@ -216,6 +269,7 @@ const GalleryCard = ({
     </button>
   );
 };
+const GalleryCard = memo(GalleryCardComponent);
 
 const SkeletonGrid = () => (
   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -264,6 +318,9 @@ const describeFilters = (input: SearchFilters | undefined): string =>
 const VideoGallery = () => {
   const view = useToolContext<"search-videos">();
   const [openSlug, setOpenSlug] = useState<string | null>(null);
+  const [detailCache, setDetailCache] = useState<
+    ReadonlyMap<string, VideoDetail>
+  >(() => new Map());
   const detail = useCallTool("get-video");
   const openExternal = useOpenExternal();
   const sendFollowUp = useSendFollowUp();
@@ -272,10 +329,33 @@ const VideoGallery = () => {
   const canOpenExternal = hostCapabilities?.openLinks !== undefined;
   const canFollowUp = hostCapabilities?.message !== undefined;
 
-  const openVideo = (slug: string) => {
-    setOpenSlug(slug);
-    void detail.callTool({ slug });
-  };
+  const fetchedDetail = detail.data?.structuredContent;
+
+  const openVideo = useCallback(
+    async (slug: string) => {
+      setOpenSlug(slug);
+      if (detailCache.has(slug)) {
+        return;
+      }
+      try {
+        const result = await detail.callTool({ slug });
+        const loaded = result?.structuredContent;
+        if (loaded) {
+          setDetailCache((prev) => {
+            if (prev.get(loaded.slug) === loaded) {
+              return prev;
+            }
+            const next = new Map(prev);
+            next.set(loaded.slug, loaded);
+            return next;
+          });
+        }
+      } catch {
+        // Error surfaces through `detail.error`.
+      }
+    },
+    [detail, detailCache]
+  );
 
   const closeVideo = () => {
     setOpenSlug(null);
@@ -300,11 +380,10 @@ const VideoGallery = () => {
     }
   };
 
-  const activeDetail: VideoDetail | undefined =
-    detail.data?.structuredContent &&
-    detail.data.structuredContent.slug === openSlug
-      ? detail.data.structuredContent
-      : undefined;
+  const activeDetail: VideoDetail | undefined = openSlug
+    ? (detailCache.get(openSlug) ??
+      (fetchedDetail?.slug === openSlug ? fetchedDetail : undefined))
+    : undefined;
   const previous = activeDetail?.neighbours.previous;
   const next = activeDetail?.neighbours.next;
 
@@ -337,7 +416,7 @@ const VideoGallery = () => {
           >
             ← Back to results
           </button>
-          {detail.error !== undefined && (
+          {!activeDetail && detail.error !== undefined && (
             <p className="text-sm text-red-500">{detail.error.message}</p>
           )}
           {activeDetail ? (
@@ -448,11 +527,7 @@ const VideoGallery = () => {
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {videos.map((video) => (
-              <GalleryCard
-                key={video.slug}
-                video={video}
-                onOpen={() => openVideo(video.slug)}
-              />
+              <GalleryCard key={video.slug} video={video} onOpen={openVideo} />
             ))}
           </div>
         )}

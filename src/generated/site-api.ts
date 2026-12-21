@@ -223,7 +223,7 @@ export interface components {
              * @description The model it was made with, as the creator reported it.
              * @enum {string}
              */
-            model?: "Opus 5.5" | "Fable 5" | "Fable 5.1" | "Fable 5.2" | "Fable 5.5" | "Mythos 5" | "Mythos 5.2" | "GPT-6 Astra" | "Gemini 4 Argon" | "Gemini 4 Carbon" | "Gemini 4 Hydrogen" | "Gemini 4 Neon";
+            model?: "Opus 5.5" | "Fable 5" | "Fable 5.1" | "Fable 5.2" | "Fable 5.5" | "Mythos 5" | "Mythos 5.2" | "GPT-6 Astra" | "GPT-6.3 Astra" | "Gemini 4 Argon" | "Gemini 4 Carbon" | "Gemini 4 Hydrogen" | "Gemini 4 Neon";
             /** @description What rendered it, as the creator reported it, e.g. `Remotion` or `HTML + Playwright`. */
             stack?: string;
             /**
@@ -330,7 +330,7 @@ export interface components {
             height: number;
             description?: string;
             /** @enum {string} */
-            model?: "Opus 5.5" | "Fable 5" | "Fable 5.1" | "Fable 5.2" | "Fable 5.5" | "Mythos 5" | "Mythos 5.2" | "GPT-6 Astra" | "Gemini 4 Argon" | "Gemini 4 Carbon" | "Gemini 4 Hydrogen" | "Gemini 4 Neon";
+            model?: "Opus 5.5" | "Fable 5" | "Fable 5.1" | "Fable 5.2" | "Fable 5.5" | "Mythos 5" | "Mythos 5.2" | "GPT-6 Astra" | "GPT-6.3 Astra" | "Gemini 4 Argon" | "Gemini 4 Carbon" | "Gemini 4 Hydrogen" | "Gemini 4 Neon";
             stack?: string;
             /** @enum {string} */
             effort?: "medium" | "high" | "max";
@@ -432,7 +432,7 @@ export interface components {
                 }[];
                 models: {
                     /** @enum {string} */
-                    id: "Opus 5.5" | "Fable 5" | "Fable 5.1" | "Fable 5.2" | "Fable 5.5" | "Mythos 5" | "Mythos 5.2" | "GPT-6 Astra" | "Gemini 4 Argon" | "Gemini 4 Carbon" | "Gemini 4 Hydrogen" | "Gemini 4 Neon";
+                    id: "Opus 5.5" | "Fable 5" | "Fable 5.1" | "Fable 5.2" | "Fable 5.5" | "Mythos 5" | "Mythos 5.2" | "GPT-6 Astra" | "GPT-6.3 Astra" | "Gemini 4 Argon" | "Gemini 4 Carbon" | "Gemini 4 Hydrogen" | "Gemini 4 Neon";
                     count: number;
                     fullName: string;
                     family: string;
@@ -570,7 +570,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "importedAt": "2026-11-25T10:36:24.887Z",
+                     *       "importedAt": "2026-12-13T20:07:54.026Z",
                      *       "videos": [
                      *         {
                      *           "slug": "stephanlivera-df17a2",
@@ -943,7 +943,7 @@ export const pathsApiCatalogDirectoriesSearchGetParametersQueryFilterValues: Rea
 export const pathsApiCatalogDirectoriesSearchGetParametersQuerySortValues: ReadonlyArray<FlattenedDeepRequired<paths>["/api/catalog/directories/search"]["get"]["parameters"]["query"]["sort"]> = ["added", "stars", "updated", "newest", "oldest"];
 export const motionVideoTagsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MotionVideo"]["tags"]> = ["prompt", "skill"];
 export const motionVideoContentTagsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MotionVideo"]["contentTags"]> = ["product-ui", "phone", "charts", "diagrams", "kinetic-type", "shapes", "particles", "characters", "photos", "music", "code"];
-export const motionVideoModelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MotionVideo"]["model"]> = ["Opus 5.5", "Fable 5", "Fable 5.1", "Fable 5.2", "Fable 5.5", "Mythos 5", "Mythos 5.2", "GPT-6 Astra", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Neon"];
+export const motionVideoModelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MotionVideo"]["model"]> = ["Opus 5.5", "Fable 5", "Fable 5.1", "Fable 5.2", "Fable 5.5", "Mythos 5", "Mythos 5.2", "GPT-6 Astra", "GPT-6.3 Astra", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Neon"];
 export const motionVideoEffortValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MotionVideo"]["effort"]> = ["medium", "high", "max"];
 export const motionVideoIterationsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["MotionVideo"]["iterations"]> = ["one-shot", "few-rounds", "many-rounds"];
 export const directoryEntryPricingValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DirectoryEntry"]["pricing"]> = ["free", "freemium", "open-source", "paid"];
@@ -952,7 +952,7 @@ export const directoryEntrySpecialtiesValues: ReadonlyArray<FlattenedDeepRequire
 export const directoryEntryResourceTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["DirectoryEntry"]["resourceType"]> = ["library", "examples", "prompts", "directory", "archive"];
 export const videoSummaryTagsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["tags"]> = ["prompt", "skill"];
 export const videoSummaryContentTagsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["contentTags"]> = ["product-ui", "phone", "charts", "diagrams", "kinetic-type", "shapes", "particles", "characters", "photos", "music", "code"];
-export const videoSummaryModelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["model"]> = ["Opus 5.5", "Fable 5", "Fable 5.1", "Fable 5.2", "Fable 5.5", "Mythos 5", "Mythos 5.2", "GPT-6 Astra", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Neon"];
+export const videoSummaryModelValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["model"]> = ["Opus 5.5", "Fable 5", "Fable 5.1", "Fable 5.2", "Fable 5.5", "Mythos 5", "Mythos 5.2", "GPT-6 Astra", "GPT-6.3 Astra", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Neon"];
 export const videoSummaryEffortValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["effort"]> = ["medium", "high", "max"];
 export const videoSummaryIterationsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["iterations"]> = ["one-shot", "few-rounds", "many-rounds"];
 export const videoSummaryColorNamesValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoSummary"]["colorNames"]> = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "black", "white", "gray"];
@@ -960,7 +960,7 @@ export const videoSearchResultPerFacetFacetValues: ReadonlyArray<FlattenedDeepRe
 export const videoDetailCategoryValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoDetail"]["category"]> = ["product-ui", "phone", "charts", "diagrams", "kinetic-type", "shapes", "particles", "characters", "photos", "music", "code"];
 export const videoNotFoundErrorValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["VideoNotFound"]["error"]> = ["not_found"];
 export const facetsVideosCategoriesIdValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Facets"]["videos"]["categories"]["id"]> = ["product-ui", "phone", "charts", "diagrams", "kinetic-type", "shapes", "particles", "characters", "photos", "music", "code"];
-export const facetsVideosModelsIdValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Facets"]["videos"]["models"]["id"]> = ["Opus 5.5", "Fable 5", "Fable 5.1", "Fable 5.2", "Fable 5.5", "Mythos 5", "Mythos 5.2", "GPT-6 Astra", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Neon"];
+export const facetsVideosModelsIdValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Facets"]["videos"]["models"]["id"]> = ["Opus 5.5", "Fable 5", "Fable 5.1", "Fable 5.2", "Fable 5.5", "Mythos 5", "Mythos 5.2", "GPT-6 Astra", "GPT-6.3 Astra", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Neon"];
 export const facetsVideosColorsIdValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Facets"]["videos"]["colors"]["id"]> = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "black", "white", "gray"];
 export const facetsVideosSortsValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Facets"]["videos"]["sorts"]> = ["newest", "oldest"];
 export const facetsDirectoriesSectionValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Facets"]["directories"]["section"]> = ["tools", "skills", "creatives", "extras"];

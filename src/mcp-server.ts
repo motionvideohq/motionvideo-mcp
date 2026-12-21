@@ -7,7 +7,7 @@ import { oauthBetterAuthProvider } from "mcp-use/oauth/better-auth";
 import type { BetterAuthOAuthUser } from "mcp-use/oauth/better-auth";
 
 import packageJson from "../package.json" with { type: "json" };
-import { CatalogError, SITE_URL } from "./catalog.js";
+import { CatalogError, SITE_URL, warmFacets } from "./catalog.js";
 
 // The protected resource this server is for OAuth 2.1 purposes: Better Auth
 // stamps access tokens with this audience and the `account` scope, and
@@ -66,6 +66,13 @@ server.get("/.well-known/openai-apps-challenge", (c) => {
   }
 
   return c.text(token);
+});
+
+// Warm facets and the upstream TLS keep-alive connection on the first MCP
+// request (typically `initialize`) without blocking the response.
+server.use("/mcp", (_c, next) => {
+  warmFacets();
+  return next();
 });
 
 // The catalog is fetched live from motionvideo.xyz, so an unreachable site or

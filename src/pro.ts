@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 
+import { createCoalescer, TtlLruCache } from "./cache.js";
 import { MOVE_FAMILIES, SITE_URL } from "./catalog.js";
 import { fetchSiteApi } from "./site-api.js";
 
@@ -17,6 +18,10 @@ const MOVES_PATH = "/api/mcp/moves";
 
 /** A successful list response is served this long per user before refetching. */
 const CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHED_USERS = 500;
+const MAX_CACHED_SINGLE_MOVES = 500;
+
+export type MoveFamily = (typeof MOVE_FAMILIES)[number];
 
 export const proMoveSchema = z.object({
   aka: z.array(z.string()),
@@ -49,96 +54,222 @@ export interface ProCaller {
 }
 
 export type ProResult<T> = { data: T } | { error: string };
-interface CacheEntry {
-  expiresAt: number;
-  moves: ProMove[];
+
+export interface MoveSummary {
+  aka: string[];
+  family: MoveFamily;
+  goodFor: string[];
+  name: string;
+  pageUrl: string;
+  slug: string;
+  summary: string;
 }
 
-/** Moves lists keyed by user id: access depends on that user's plan. */
-const cache = new Map<string, CacheEntry>();
+export interface IndexedMove {
+  haystack: string;
+  line: string;
+  move: ProMove;
+  summary: MoveSummary;
+}
 
-const pruneCache = (now: number) => {
-  for (const [userId, entry] of cache) {
-    if (entry.expiresAt <= now) {
-      cache.delete(userId);
+export interface ProMovesIndex {
+  byFamily: Map<MoveFamily, IndexedMove[]>;
+  bySlug: Map<string, ProMove>;
+  moves: IndexedMove[];
+}
+
+const buildMovesIndex = (moves: ProMove[]): ProMovesIndex => {
+  const bySlug = new Map<string, ProMove>();
+  const byFamily = new Map<MoveFamily, IndexedMove[]>();
+  const indexed: IndexedMove[] = [];
+
+  for (const move of moves) {
+    bySlug.set(move.slug, move);
+    const pageUrl = movePageUrl(move);
+    const entry: IndexedMove = {
+      haystack: [move.name, move.summary, ...move.aka, ...move.goodFor]
+        .join("\0")
+        .toLowerCase(),
+      line: `- ${move.name} [${move.family}] (${move.slug}) — ${move.summary}`,
+      move,
+      summary: {
+        aka: move.aka,
+        family: move.family,
+        goodFor: move.goodFor,
+        name: move.name,
+        pageUrl,
+        slug: move.slug,
+        summary: move.summary,
+      },
+    };
+    indexed.push(entry);
+    const familyList = byFamily.get(move.family);
+    if (familyList) {
+      familyList.push(entry);
+    } else {
+      byFamily.set(move.family, [entry]);
     }
+  }
+
+  return { byFamily, bySlug, moves: indexed };
+};
+
+/** Pre-indexed moves lists keyed by user id: access depends on that user's plan. */
+const indexCache = new TtlLruCache<ProMovesIndex>({
+  defaultFreshMs: CACHE_TTL_MS,
+  defaultStaleMs: 0,
+  maxEntries: MAX_CACHED_USERS,
+  staleIfError: false,
+});
+
+/** Single-move lookups cached per user when `get-move-prompt` runs before `search-moves`. */
+const singleMoveCache = new TtlLruCache<ProMove | undefined>({
+  defaultFreshMs: CACHE_TTL_MS,
+  defaultStaleMs: 0,
+  maxEntries: MAX_CACHED_SINGLE_MOVES,
+  staleIfError: false,
+});
+
+const listCoalescer = createCoalescer<ProResult<ProMovesIndex>>();
+const singleCoalescer = createCoalescer<ProResult<ProMove | undefined>>();
+
+const CANCELLED_RESULT = { error: "The request was cancelled." } as const;
+
+/** Pre-indexed moves list, cached per user for 10 minutes with in-flight coalescing. */
+export const loadProMovesIndex = async ({
+  accessToken,
+  signal,
+  userId,
+}: ProCaller): Promise<ProResult<ProMovesIndex>> => {
+  const cached = indexCache.getFresh(userId);
+  if (cached) {
+    return { data: cached };
+  }
+
+  try {
+    return await listCoalescer.run(
+      userId,
+      async () => {
+        // Decouple shared upstream fetch from a single caller's signal so
+        // cancelling one caller does not abort sibling coalesced callers.
+        const controller = new AbortController();
+        const result = await fetchSiteApi(MOVES_PATH, {
+          accessToken,
+          signal: controller.signal,
+        });
+        if ("error" in result) {
+          return { error: result.error };
+        }
+        const parsed = movesResponseSchema.safeParse(result.body);
+        if (!parsed.success) {
+          return {
+            error: `${SITE_URL} returned moves in an unexpected shape.`,
+          };
+        }
+        const index = buildMovesIndex(parsed.data.moves);
+        indexCache.set(userId, index, CACHE_TTL_MS, 0);
+        return { data: index };
+      },
+      signal
+    );
+  } catch {
+    return CANCELLED_RESULT;
   }
 };
 
 /** Every move with its prompt, cached per user for 10 minutes. */
-export const loadProMoves = async ({
-  accessToken,
-  signal,
-  userId,
-}: ProCaller): Promise<ProResult<ProMove[]>> => {
-  const now = Date.now();
-  const cached = cache.get(userId);
-  if (cached && cached.expiresAt > now) {
-    return { data: cached.moves };
-  }
-
-  const result = await fetchSiteApi(MOVES_PATH, { accessToken, signal });
+export const loadProMoves = async (
+  caller: ProCaller
+): Promise<ProResult<ProMove[]>> => {
+  const result = await loadProMovesIndex(caller);
   if ("error" in result) {
-    return { error: result.error };
+    return result;
   }
-  const parsed = movesResponseSchema.safeParse(result.body);
-  if (!parsed.success) {
-    return { error: `${SITE_URL} returned moves in an unexpected shape.` };
-  }
-
-  pruneCache(now);
-  cache.set(userId, {
-    expiresAt: now + CACHE_TTL_MS,
-    moves: parsed.data.moves,
-  });
-  return { data: parsed.data.moves };
+  return { data: result.data.moves.map((entry) => entry.move) };
 };
 
-/** One move with its prompt; `undefined` data for an unknown slug. */
+/**
+ * One move with its prompt; `undefined` data for an unknown slug.
+ * Served in O(1) from the user's cached moves index when warm.
+ */
 export const loadProMove = async (
-  { accessToken, signal }: Omit<ProCaller, "userId">,
+  { accessToken, signal, userId }: ProCaller,
   slug: string
 ): Promise<ProResult<ProMove | undefined>> => {
-  const result = await fetchSiteApi(
-    `${MOVES_PATH}/${encodeURIComponent(slug)}`,
-    { accessToken, signal }
-  );
-  if ("error" in result) {
-    return result.status === 404
-      ? { data: undefined }
-      : { error: result.error };
+  const cachedIndex = indexCache.getFresh(userId);
+  if (cachedIndex) {
+    return { data: cachedIndex.bySlug.get(slug) };
   }
-  const parsed = moveResponseSchema.safeParse(result.body);
-  if (!parsed.success) {
-    return { error: `${SITE_URL} returned the move in an unexpected shape.` };
+
+  const singleKey = `${userId}\0${slug}`;
+  const cachedSingle = singleMoveCache.getFresh(singleKey);
+  if (cachedSingle !== undefined) {
+    return { data: cachedSingle };
   }
-  return { data: parsed.data.move };
+
+  try {
+    return await singleCoalescer.run(
+      singleKey,
+      async () => {
+        const controller = new AbortController();
+        const result = await fetchSiteApi(
+          `${MOVES_PATH}/${encodeURIComponent(slug)}`,
+          { accessToken, signal: controller.signal }
+        );
+        if ("error" in result) {
+          return result.status === 404
+            ? { data: undefined }
+            : { error: result.error };
+        }
+        const parsed = moveResponseSchema.safeParse(result.body);
+        if (!parsed.success) {
+          return {
+            error: `${SITE_URL} returned the move in an unexpected shape.`,
+          };
+        }
+        singleMoveCache.set(singleKey, parsed.data.move, CACHE_TTL_MS, 0);
+        return { data: parsed.data.move };
+      },
+      signal
+    );
+  } catch {
+    return CANCELLED_RESULT;
+  }
 };
 
 export interface MoveSearchInput {
   query?: string;
-  family?: (typeof MOVE_FAMILIES)[number];
+  family?: MoveFamily;
   limit?: number;
 }
 
 export const MOVES_MAX_LIMIT = 30;
 
-/** Case-insensitive match on name, aka, summary, and good-for tags. */
-export const searchMoves = (
-  moves: ProMove[],
+/** Zero-allocation case-insensitive search over a pre-indexed moves list. */
+export const searchIndexedMoves = (
+  index: ProMovesIndex,
   { query, family, limit = 12 }: MoveSearchInput
 ) => {
+  const pool = family ? (index.byFamily.get(family) ?? []) : index.moves;
   const needle = query?.trim().toLowerCase();
-  const matches = moves.filter((move) => {
-    if (family && move.family !== family) {
-      return false;
+  if (!needle) {
+    return { entries: pool.slice(0, limit), total: pool.length };
+  }
+  const entries: IndexedMove[] = [];
+  let total = 0;
+  for (const entry of pool) {
+    if (entry.haystack.includes(needle)) {
+      total += 1;
+      if (entries.length < limit) {
+        entries.push(entry);
+      }
     }
-    if (!needle) {
-      return true;
-    }
-    return [move.name, move.summary, ...move.aka, ...move.goodFor].some(
-      (field) => field.toLowerCase().includes(needle)
-    );
-  });
-  return { moves: matches.slice(0, limit), total: matches.length };
+  }
+  return { entries, total };
+};
+
+/** Case-insensitive match on name, aka, summary, and good-for tags. */
+export const searchMoves = (moves: ProMove[], input: MoveSearchInput) => {
+  const { entries, total } = searchIndexedMoves(buildMovesIndex(moves), input);
+  return { moves: entries.map((entry) => entry.move), total };
 };

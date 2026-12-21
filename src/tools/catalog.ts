@@ -15,11 +15,28 @@ import {
   searchVideos as searchCatalog,
 } from "../catalog.js";
 import type {
+  Facets,
   VideoDetail,
   VideoSearchQuery,
   VideoSearchResult,
 } from "../catalog.js";
 import { readOnly, server, toolError } from "../mcp-server.js";
+
+const facetsJsonCache = new WeakMap<Facets, string>();
+const videoJsonCache = new WeakMap<VideoDetail, string>();
+
+const cachedPrettyJson = <T extends object>(
+  cache: WeakMap<T, string>,
+  value: T
+): string => {
+  const cached = cache.get(value);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const serialized = JSON.stringify(value, null, 2);
+  cache.set(value, serialized);
+  return serialized;
+};
 
 const videoSummarySchema = z.object({
   avatar: z.string().describe("Creator avatar image URL"),
@@ -430,7 +447,7 @@ server.resource(
     contents: [
       {
         mimeType: "application/json",
-        text: JSON.stringify(await loadFacets(), null, 2),
+        text: cachedPrettyJson(facetsJsonCache, await loadFacets()),
         uri: uri.href,
       },
     ],
@@ -468,7 +485,7 @@ server.resourceTemplate(
       contents: [
         {
           mimeType: "application/json",
-          text: JSON.stringify(result.video, null, 2),
+          text: cachedPrettyJson(videoJsonCache, result.video),
           uri: uri.href,
         },
       ],

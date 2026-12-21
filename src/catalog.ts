@@ -5,6 +5,7 @@
 // value lists below, are generated from the site's OpenAPI document into
 // src/generated/site-api.ts (`pnpm api:generate`).
 
+import { parseCacheControl, TtlLruCache } from "./cache.js";
 import type {
   paths,
   SchemaDirectorySearchResult,
@@ -39,6 +40,9 @@ export type DirectorySearchQuery =
   paths["/api/catalog/directories/search"]["get"]["parameters"]["query"];
 export type VideoSearchResult = SchemaVideoSearchResult;
 export type VideoDetail = SchemaVideoDetail;
+export type VideoLookupResult =
+  | { video: VideoDetail }
+  | { notFound: SchemaVideoNotFound };
 export type Facets = SchemaFacets;
 export type DirectorySearchResult = SchemaDirectorySearchResult;
 
@@ -67,35 +71,82 @@ const rejected = ({ message, parameter, allowed }: SchemaInvalidParameter) =>
 /** Abandon a single call after this long. */
 const FETCH_TIMEOUT_MS = 10 * 1000;
 
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+const CACHE_BOUNDS = {
+  maxFreshMs: 10 * MINUTE_MS,
+  maxStaleMs: 24 * HOUR_MS,
+} as const;
+
+const NOT_FOUND_FRESH_MS = MINUTE_MS;
+
+const videoSearchCache = new TtlLruCache<VideoSearchResult>({
+  defaultFreshMs: 5 * MINUTE_MS,
+  defaultStaleMs: HOUR_MS,
+  maxEntries: 300,
+});
+
+const videoDetailCache = new TtlLruCache<VideoLookupResult>({
+  defaultFreshMs: 5 * MINUTE_MS,
+  defaultStaleMs: HOUR_MS,
+  maxEntries: 500,
+});
+
+const directorySearchCache = new TtlLruCache<DirectorySearchResult>({
+  defaultFreshMs: 5 * MINUTE_MS,
+  defaultStaleMs: HOUR_MS,
+  maxEntries: 200,
+});
+
+const FACETS_KEY = "/api/catalog/facets";
+const facetsCache = new TtlLruCache<Facets>({
+  defaultFreshMs: 10 * MINUTE_MS,
+  defaultStaleMs: 24 * HOUR_MS,
+  maxEntries: 1,
+});
+
 type QueryValue = string | number | readonly string[] | undefined;
 
-/** Lists go comma-separated, as the site's list parameters expect. */
+/**
+ * Canonical query string: sorted keys, trimmed strings, deduplicated & sorted
+ * comma-separated lists so semantically identical queries share cache keys.
+ */
 const toSearchParams = (query: Record<string, QueryValue>) => {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
+  for (const key of Object.keys(query).toSorted()) {
+    const value = query[key];
     if (Array.isArray(value)) {
-      if (value.length > 0) {
-        params.set(key, value.join(","));
+      const normalized = [...new Set(value)].toSorted();
+      if (normalized.length > 0) {
+        params.set(key, normalized.join(","));
       }
-    } else if (value !== undefined && value !== "") {
-      params.set(key, String(value));
+    } else if (value !== undefined) {
+      const trimmed = String(value).trim();
+      if (trimmed !== "") {
+        params.set(key, trimmed);
+      }
     }
   }
   const text = params.toString();
   return text ? `?${text}` : "";
 };
 
+interface JsonResponse {
+  body: unknown;
+  freshMs?: number;
+  staleMs?: number;
+  status: 200 | 404;
+}
+
 /**
  * GET a catalog endpoint. 200 and 404 bodies come back to the caller; a 400
- * throws CatalogRequestError, anything else CatalogUnavailableError.
+ * throws CatalogError, anything else throws unavailable CatalogError.
  */
-const getJson = async (
-  path: string,
-  query: Record<string, QueryValue> = {}
-): Promise<{ status: 200 | 404; body: unknown }> => {
+const getJson = async (path: string, search = ""): Promise<JsonResponse> => {
   let response: Response;
   try {
-    response = await fetch(`${SITE_URL}${path}${toSearchParams(query)}`, {
+    response = await fetch(`${SITE_URL}${path}${search}`, {
       headers: { accept: "application/json", "user-agent": "motionvideo-mcp" },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -113,57 +164,98 @@ const getJson = async (
   if (response.status !== 200 && response.status !== 404) {
     throw unavailable(path, `HTTP ${response.status}`);
   }
-  return { body: await response.json(), status: response.status };
+  const { freshMs, staleMs } = parseCacheControl(
+    response.headers.get("cache-control"),
+    CACHE_BOUNDS
+  );
+  return {
+    body: await response.json(),
+    freshMs,
+    staleMs,
+    status: response.status,
+  };
 };
 
-export const searchVideos = async (
+export const searchVideos = (
   query: VideoSearchQuery
 ): Promise<VideoSearchResult> => {
-  const { body } = await getJson("/api/catalog/search", query);
-  // SAFETY: a 200 from /api/catalog/search is a VideoSearchResult (OpenAPI).
-  return body as VideoSearchResult;
+  const search = toSearchParams(query);
+  return videoSearchCache.getOrLoad(search, async () => {
+    const { body, freshMs, staleMs } = await getJson(
+      "/api/catalog/search",
+      search
+    );
+    // SAFETY: a 200 from /api/catalog/search is a VideoSearchResult (OpenAPI).
+    return { freshMs, staleMs, value: body as VideoSearchResult };
+  });
 };
 
-export const getVideo = async (
-  slug: string
-): Promise<{ video: VideoDetail } | { notFound: SchemaVideoNotFound }> => {
-  const { status, body } = await getJson(
-    `/api/catalog/videos/${encodeURIComponent(slug)}`
-  );
-  // SAFETY: the endpoint answers 200 with VideoDetail and 404 with
-  // VideoNotFound (OpenAPI).
-  return status === 200
-    ? { video: body as VideoDetail }
-    : { notFound: body as SchemaVideoNotFound };
+export const getVideo = (slug: string): Promise<VideoLookupResult> => {
+  const key = slug.trim();
+  return videoDetailCache.getOrLoad(key, async () => {
+    const { status, body, freshMs, staleMs } = await getJson(
+      `/api/catalog/videos/${encodeURIComponent(slug)}`
+    );
+    if (status === 404) {
+      // SAFETY: a 404 from /api/catalog/videos/{slug} is VideoNotFound (OpenAPI).
+      const notFound = body as SchemaVideoNotFound;
+      return {
+        freshMs: NOT_FOUND_FRESH_MS,
+        staleMs: 0,
+        value: { notFound },
+      };
+    }
+    // SAFETY: a 200 from /api/catalog/videos/{slug} is VideoDetail (OpenAPI).
+    const video = body as VideoDetail;
+    return {
+      freshMs,
+      staleMs,
+      value: { video },
+    };
+  });
 };
 
-export const searchDirectory = async (
+export const searchDirectory = (
   query: DirectorySearchQuery
 ): Promise<DirectorySearchResult> => {
-  const { body } = await getJson("/api/catalog/directories/search", query);
-  // SAFETY: a 200 from the directory search is a DirectorySearchResult.
-  return body as DirectorySearchResult;
+  const search = toSearchParams(query);
+  return directorySearchCache.getOrLoad(search, async () => {
+    const { body, freshMs, staleMs } = await getJson(
+      "/api/catalog/directories/search",
+      search
+    );
+    // SAFETY: a 200 from the directory search is a DirectorySearchResult.
+    return { freshMs, staleMs, value: body as DirectorySearchResult };
+  });
 };
 
-/** Facets change only when the site deploys: keep them for 10 minutes. */
-const FACETS_TTL_MS = 10 * 60 * 1000;
-let facets: { data: Facets; fetchedAt: number } | undefined;
-
-/** Every filter value with its count; the last good copy if the site is down. */
-export const loadFacets = async (): Promise<Facets> => {
-  if (facets && Date.now() - facets.fetchedAt < FACETS_TTL_MS) {
-    return facets.data;
-  }
-  try {
-    const { body } = await getJson("/api/catalog/facets");
+/** Every filter value with its count; served from SWR cache when warm. */
+export const loadFacets = (): Promise<Facets> =>
+  facetsCache.getOrLoad(FACETS_KEY, async () => {
+    const { body, freshMs, staleMs } = await getJson(FACETS_KEY);
     // SAFETY: a 200 from /api/catalog/facets is Facets (OpenAPI).
-    facets = { data: body as Facets, fetchedAt: Date.now() };
-    return facets.data;
-  } catch (error) {
-    if (facets) {
-      return facets.data;
-    }
-    throw error;
+    return {
+      freshMs: Math.max(freshMs ?? 0, 10 * MINUTE_MS),
+      staleMs,
+      value: body as Facets,
+    };
+  });
+
+const runFacetsWarm = async (): Promise<void> => {
+  try {
+    await loadFacets();
+  } catch {
+    // Non-blocking warm-up; errors surface when a tool explicitly needs facets.
+  }
+};
+
+/**
+ * Trigger a non-blocking warm-up of facets and the keep-alive connection pool
+ * to motionvideo.xyz. No-op when facets are already fresh or loading.
+ */
+export const warmFacets = (): void => {
+  if (!facetsCache.isWarm(FACETS_KEY)) {
+    void runFacetsWarm();
   }
 };
 
@@ -175,10 +267,22 @@ export const completeVideoSlug = async (prefix: string): Promise<string[]> => {
       limit: SEARCH_MAX_LIMIT,
       q: wanted.split("-")[0] || undefined,
     });
-    return videos
-      .map((video) => video.slug)
-      .filter((slug) => slug.startsWith(wanted));
+    const slugs: string[] = [];
+    for (const video of videos) {
+      if (video.slug.startsWith(wanted)) {
+        slugs.push(video.slug);
+      }
+    }
+    return slugs;
   } catch {
     return [];
   }
+};
+
+/** Clear all in-memory catalog caches (for tests and benchmarks). */
+export const clearCatalogCaches = (): void => {
+  videoSearchCache.clear();
+  videoDetailCache.clear();
+  directorySearchCache.clear();
+  facetsCache.clear();
 };
