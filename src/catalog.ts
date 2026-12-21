@@ -108,18 +108,24 @@ const facetsCache = new TtlLruCache<Facets>({
 
 type QueryValue = string | number | readonly string[] | undefined;
 
+/** Enum set filters whose order does not affect response payload ordering. */
+const UNORDERED_ARRAY_PARAMS = new Set(["category", "color", "filter"]);
+
 /**
- * Canonical query string: sorted keys, trimmed strings, deduplicated & sorted
- * comma-separated lists so semantically identical queries share cache keys.
+ * Canonical query string: sorted keys, trimmed strings, and deduplicated/sorted
+ * enum set lists (while preserving caller order for `model` and `creator`,
+ * which the site echoes in `resolved`).
  */
 const toSearchParams = (query: Record<string, QueryValue>) => {
   const params = new URLSearchParams();
   for (const key of Object.keys(query).toSorted()) {
     const value = query[key];
     if (Array.isArray(value)) {
-      const normalized = [...new Set(value)].toSorted();
-      if (normalized.length > 0) {
-        params.set(key, normalized.join(","));
+      const items = UNORDERED_ARRAY_PARAMS.has(key)
+        ? [...new Set(value)].toSorted()
+        : value;
+      if (items.length > 0) {
+        params.set(key, items.join(","));
       }
     } else if (value !== undefined) {
       const trimmed = String(value).trim();
