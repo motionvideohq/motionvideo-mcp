@@ -190,9 +190,8 @@ export const searchVideos = (
   });
 };
 
-export const getVideo = (slug: string): Promise<VideoLookupResult> => {
-  const key = slug.trim();
-  return videoDetailCache.getOrLoad(key, async () => {
+export const getVideo = (slug: string): Promise<VideoLookupResult> =>
+  videoDetailCache.getOrLoad(slug, async () => {
     const { status, body, freshMs, staleMs } = await getJson(
       `/api/catalog/videos/${encodeURIComponent(slug)}`
     );
@@ -213,7 +212,6 @@ export const getVideo = (slug: string): Promise<VideoLookupResult> => {
       value: { video },
     };
   });
-};
 
 export const searchDirectory = (
   query: DirectorySearchQuery
