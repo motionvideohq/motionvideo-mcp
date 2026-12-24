@@ -16,7 +16,7 @@ const KITS_PATH = "/api/mcp/kits";
 const KIT_EDITOR_URL = `${SITE_URL}/kit`;
 const DEFAULT_KIT_ID = "default";
 
-const RELEASE_TYPES = [
+export const RELEASE_TYPES = [
   "launch",
   "feature",
   "changelog",

@@ -7,6 +7,12 @@
 // `useCallTool` from this module's exports.
 
 export { listBookmarks, myFeatured } from "./src/tools/account.js";
+export {
+  addToBoard,
+  createBoard,
+  getBoard,
+  listBoards,
+} from "./src/tools/boards.js";
 export { getVideo, searchVideos } from "./src/tools/catalog.js";
 export { searchDirectory } from "./src/tools/directory.js";
 export {

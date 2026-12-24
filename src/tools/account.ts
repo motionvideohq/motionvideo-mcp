@@ -59,7 +59,7 @@ export const listBookmarks = server.tool(
   {
     annotations: readOnly,
     description:
-      "List the signed-in user's motionvideo.xyz bookmarks: saved motion videos, tools, studios, skills, and resources, newest first. Signs in with the user's MotionVideo account; the client offers that on first use.",
+      "List the signed-in user's motionvideo.xyz bookmarks: the videos, tools, studios, skills, and resources on their default Saved board, newest first. Kept for compatibility: prefer list-boards and get-board, which cover every board and item kind (moves, templates, launch films and scenes too) with the user's notes, and add-to-board to save a reference. Signs in with the user's MotionVideo account; the client offers that on first use.",
     inputSchema: z.object({
       kind: z
         .enum(bookmarkKinds)
